@@ -1,0 +1,50 @@
+#include <_stdio.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/_types/_ssize_t.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int main() {
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    perror("socket");
+    exit(1);
+  }
+
+  int opt = 1;
+
+  struct sockaddr_in addr = {0};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(9000);       // htons = host-to-network byte order
+  addr.sin_addr.s_addr = INADDR_ANY; // accept connections on any interface
+
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+  bind(fd, (struct sockaddr *)&addr, sizeof(addr));
+
+  listen(fd, 10);
+
+  int client_fd = accept(fd, NULL, NULL);
+  printf("client connected! fd = %d\n", client_fd);
+
+  char buf[1024];
+
+  while (1) {
+    ssize_t n = recv(client_fd, buf, sizeof(buf), 0);
+
+    if (n > 0) {
+      printf("%.*s", (int)n, buf);
+      send(client_fd, buf, n, 0);
+    } else if (n == 0) {
+      printf("Client disconnected\n");
+      break;
+    } else {
+      perror("recv");
+      break;
+    }
+  }
+
+  close(client_fd);
+  close(fd);
+}
