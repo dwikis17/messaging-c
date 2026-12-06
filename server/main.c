@@ -1,8 +1,6 @@
-#include <_stdio.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/_types/_ssize_t.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -20,12 +18,27 @@ int main() {
   addr.sin_port = htons(9000);       // htons = host-to-network byte order
   addr.sin_addr.s_addr = INADDR_ANY; // accept connections on any interface
 
-  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-  bind(fd, (struct sockaddr *)&addr, sizeof(addr));
+  if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
+    perror("setsocketopt");
+    exit(1);
+  }
 
-  listen(fd, 10);
+  if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+    perror("bind");
+    exit(1);
+  }
+
+  if (listen(fd, 10) < 0) {
+    perror("listen");
+    exit(1);
+  }
 
   int client_fd = accept(fd, NULL, NULL);
+  if (client_fd < 0) {
+    perror("accept");
+    exit(1);
+  }
+
   printf("client connected! fd = %d\n", client_fd);
 
   char buf[1024];
