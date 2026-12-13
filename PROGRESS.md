@@ -8,7 +8,32 @@ Several people chat in real time through a C server. They connect from a termina
 
 ## 📍 Where I am
 
-**Next up:** **Part 2b: `recv` from each client that is ready**. First go through `notes/` until `poll()` makes sense.
+**Last session:** 13 December 2026
+
+**Next up:** **Part 2b: `recv` from each client that is ready** (not started in the code yet)
+
+### Where I left off
+- The server compiles and accepts many clients. Three `nc` terminals print fds 4, 5 and 6.
+- Typing `hi` in `nc` shows nothing. **This is expected:** nothing in the `poll` loop calls `recv()` yet. The Part 1 code that did is commented out.
+- That unread `hi` also pushes the server to 100% CPU, because `poll()` keeps reporting it. 2b fixes this.
+- `poll()` hasn't fully clicked yet.
+
+### Pick up here
+1. Go through `notes/notebooklm-source.md` (podcast first, then the step-by-step prompt).
+2. In `server/main.c`, next to `fds[count].events = POLLIN;`, set `fds[count].revents = 0;`.
+3. After the `if (fds[0].revents & POLLIN)` block, still inside `while (1)`, loop over the clients:
+   ```
+   for each i from 1 to count - 1:
+       if fds[i].revents has POLLIN:
+           n = recv from the fd in slot i
+           n > 0  → print the message
+           n == 0 → print "Client disconnected"
+           n < 0  → perror
+   ```
+4. Compile again, restart the server, and type `hi` in `nc`. It should appear in the **server's** terminal.
+5. Delete the commented-out Part 1 code once 2b works.
+
+**Watch out:** until 2d is done, closing `nc` before the server makes "Client disconnected" print forever. Stop the server with Ctrl+C first.
 
 ---
 
@@ -113,15 +138,37 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 
 **Goal:** 3 `nc` terminals, and each one sees what the others type.
 
-- [ ] Understand how `poll()` works (Claude explains first)
+- [ ] Understand how `poll()` works (explained once, still going through `notes/`)
+
+**2a. Accept many clients ✅**
 - [x] Array of `struct pollfd` with the listening socket at index 0
 - [x] Listener ready → `accept` and add the new client to the array
-- [ ] Client ready → `recv` and broadcast to every other client
-- [ ] Remove clients that disconnect from the array
-- [ ] Test with 3 `nc` terminals
+- [x] Test: 3 clients connect and get 3 different fds
+
+**2b. Read from clients ← I am here**
+- [ ] Set `revents = 0` when adding a client
+- [ ] Client ready → `recv` and print the message on the server
+- [ ] Test: type in any `nc`, the server prints it, and CPU stays near 0%
+
+**2c. Broadcast**
+- [ ] Send each message to every client except the sender
+- [ ] Test: type in one `nc`, and it appears in the other two
+
+**2d. Disconnects and limits**
+- [ ] `close` the fd and remove that client from the array
+- [ ] Refuse new clients when all 100 slots are full
+- [ ] Test: close one `nc`, and the others keep working
 
 ### What I learnt
-_(fill in as I go)_
+- **Blocking is the problem.** `recv()` on Alice freezes the whole program, so Bob is ignored.
+- **`poll()` waits for everyone at once** and says who is ready. The loop is: wait → handle → wait again.
+- **I fill in `fd` and `events`. The kernel fills in `revents`.**
+- **`POLLIN` on the listener** means someone new is waiting, so call `accept()`. **On a client** it means they sent data or hung up, so call `recv()`.
+- **Slot number and fd are different.** The first client is in slot 1, but its fd is 4.
+- **Check flags with `&`, not `==`**, because `revents` can hold several flags at once.
+- **`<poll.h>` already defines `struct pollfd`**, so I don't define it myself.
+- **Unread data makes `poll()` return immediately every time.** That caused the 100% CPU.
+- **`getaddrinfo()`** is a more general way to fill in the address (DNS and IPv6). This server doesn't need it, but a C client that connects by hostname would.
 
 ---
 
