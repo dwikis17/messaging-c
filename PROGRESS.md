@@ -8,7 +8,7 @@ Several people chat in real time through a C server. They connect from a termina
 
 ## 📍 Where I am
 
-**Next up:** **Part 2: many clients with `poll()`**. Start by getting `poll()` explained.
+**Next up:** **Part 2b: `recv` from each client that is ready**. First go through `notes/` until `poll()` makes sense.
 
 ---
 
@@ -114,8 +114,8 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 **Goal:** 3 `nc` terminals, and each one sees what the others type.
 
 - [ ] Understand how `poll()` works (Claude explains first)
-- [ ] Array of `struct pollfd` with the listening socket at index 0
-- [ ] Listener ready → `accept` and add the new client to the array
+- [x] Array of `struct pollfd` with the listening socket at index 0
+- [x] Listener ready → `accept` and add the new client to the array
 - [ ] Client ready → `recv` and broadcast to every other client
 - [ ] Remove clients that disconnect from the array
 - [ ] Test with 3 `nc` terminals
