@@ -80,7 +80,14 @@ int main()
 
         if (n > 0)
         {
-          printf("%.*s\n", (int)n, buf);
+          printf("%.*s", (int)n, buf);
+
+          for (int j = 1; j < count; j++) // j = who RECEIVES it
+          {
+            if (j == i)
+              continue;                 // skip the sender
+            send(fds[j].fd, buf, n, 0); // the fd in slot j
+          }
         }
         else if (n == 0)
         {

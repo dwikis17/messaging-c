@@ -10,19 +10,20 @@ Several people chat in real time through a C server. They connect from a termina
 
 **Last session:** 19 December 2026
 
-**Next up:** **Part 2c: broadcast** each message to every other client
+**Next up:** **Part 2d: handle disconnects** (close the fd and remove the client from the array)
 
 ### Where I left off
-- 2b works: typing `hi` in `nc` prints it on the server, and CPU stays at 0%.
-- The bug I hit: `recv(i, ...)` used the **slot number** instead of `fds[i].fd`. For slot 1 that meant fd 1 (stdout), so `recv` failed silently and `hi` stayed unread.
+- 2c works: it's a real chat room. With 3 `nc` terminals, each message reaches everyone except the sender, and CPU stays at 0%.
+- The bug I hit: I pasted a whole example loop inside my `if (n > 0)`, so the code ran a **second `recv`** on the same client. Nothing was left to read, so that `recv` blocked and froze the server after the first message. Rule: **one `recv` per ready client per round.**
 
 ### Pick up here
-1. Finish three small 2b fixes in `server/main.c`:
-   - remove the `\n` from `printf("%.*s\n", ...)`, because messages already end with one
-   - add an `else { perror("recv"); }` case
-   - add `fds[count].revents = 0;` below `fds[count].events = POLLIN;`
-2. **2c:** when `n > 0`, `send` those `n` bytes to every client except the sender. Loop over slots `1` to `count - 1` and skip slot `i`.
-3. Test with 3 `nc` terminals: type in one, and it appears in the other two.
+1. **2d:** when `recv` returns `0` (or `< 0`):
+   - `close` that client's fd
+   - remove it from `fds`: copy the **last** slot into slot `i`, then `count--`
+   - re-check slot `i`, because it now holds a different client (`i--`, or loop backwards)
+2. Refuse new clients when `count` is already 100 (`close` the new fd instead of adding it).
+3. Still-open small fixes: `else { perror("recv"); }` and `fds[count].revents = 0;`.
+4. Test: 3 `nc`s, close one, and the other two can still chat with no endless "Client disconnected".
 
 **Watch out:** until 2d is done, closing `nc` before the server makes "Client disconnected" print forever. Stop the server with Ctrl+C first.
 
@@ -141,11 +142,11 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 - [x] Client ready → `recv` and print the message on the server
 - [x] Test: type in any `nc`, the server prints it, and CPU stays near 0%
 
-**2c. Broadcast ← I am here**
-- [ ] Send each message to every client except the sender
-- [ ] Test: type in one `nc`, and it appears in the other two
+**2c. Broadcast ✅**
+- [x] Send each message to every client except the sender
+- [x] Test: type in one `nc`, and it appears in the other two
 
-**2d. Disconnects and limits**
+**2d. Disconnects and limits ← I am here**
 - [ ] `close` the fd and remove that client from the array
 - [ ] Refuse new clients when all 100 slots are full
 - [ ] Test: close one `nc`, and the others keep working
@@ -160,6 +161,9 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 - **`<poll.h>` already defines `struct pollfd`**, so I don't define it myself.
 - **Unread data makes `poll()` return immediately every time.** That caused the 100% CPU.
 - **Pass `fds[i].fd` to `recv`, not `i`.** Using the slot number read from fd 1 (stdout), which failed silently. An `n < 0` check with `perror` would have shown it straight away.
+- **Broadcast = a second loop with its own counter.** `i` is the sender and `j` is each receiver. `continue` skips the sender.
+- **Only one `recv` per ready client per round.** A second `recv` finds nothing and blocks, which freezes everyone.
+- **Inner variables with the same name hide outer ones** (`i`, `buf`, `n`). It compiles, but it's very confusing.
 - **`getaddrinfo()`** is a more general way to fill in the address (DNS and IPv6). This server doesn't need it, but a C client that connects by hostname would.
 
 ---
