@@ -8,30 +8,21 @@ Several people chat in real time through a C server. They connect from a termina
 
 ## 📍 Where I am
 
-**Last session:** 13 December 2026
+**Last session:** 19 December 2026
 
-**Next up:** **Part 2b: `recv` from each client that is ready** (not started in the code yet)
+**Next up:** **Part 2c: broadcast** each message to every other client
 
 ### Where I left off
-- The server compiles and accepts many clients. Three `nc` terminals print fds 4, 5 and 6.
-- Typing `hi` in `nc` shows nothing. **This is expected:** nothing in the `poll` loop calls `recv()` yet. The Part 1 code that did is commented out.
-- That unread `hi` also pushes the server to 100% CPU, because `poll()` keeps reporting it. 2b fixes this.
-- `poll()` hasn't fully clicked yet.
+- 2b works: typing `hi` in `nc` prints it on the server, and CPU stays at 0%.
+- The bug I hit: `recv(i, ...)` used the **slot number** instead of `fds[i].fd`. For slot 1 that meant fd 1 (stdout), so `recv` failed silently and `hi` stayed unread.
 
 ### Pick up here
-1. Go through `notes/notebooklm-source.md` (podcast first, then the step-by-step prompt).
-2. In `server/main.c`, next to `fds[count].events = POLLIN;`, set `fds[count].revents = 0;`.
-3. After the `if (fds[0].revents & POLLIN)` block, still inside `while (1)`, loop over the clients:
-   ```
-   for each i from 1 to count - 1:
-       if fds[i].revents has POLLIN:
-           n = recv from the fd in slot i
-           n > 0  → print the message
-           n == 0 → print "Client disconnected"
-           n < 0  → perror
-   ```
-4. Compile again, restart the server, and type `hi` in `nc`. It should appear in the **server's** terminal.
-5. Delete the commented-out Part 1 code once 2b works.
+1. Finish three small 2b fixes in `server/main.c`:
+   - remove the `\n` from `printf("%.*s\n", ...)`, because messages already end with one
+   - add an `else { perror("recv"); }` case
+   - add `fds[count].revents = 0;` below `fds[count].events = POLLIN;`
+2. **2c:** when `n > 0`, `send` those `n` bytes to every client except the sender. Loop over slots `1` to `count - 1` and skip slot `i`.
+3. Test with 3 `nc` terminals: type in one, and it appears in the other two.
 
 **Watch out:** until 2d is done, closing `nc` before the server makes "Client disconnected" print forever. Stop the server with Ctrl+C first.
 
@@ -145,12 +136,12 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 - [x] Listener ready → `accept` and add the new client to the array
 - [x] Test: 3 clients connect and get 3 different fds
 
-**2b. Read from clients ← I am here**
+**2b. Read from clients ✅**
 - [ ] Set `revents = 0` when adding a client
-- [ ] Client ready → `recv` and print the message on the server
-- [ ] Test: type in any `nc`, the server prints it, and CPU stays near 0%
+- [x] Client ready → `recv` and print the message on the server
+- [x] Test: type in any `nc`, the server prints it, and CPU stays near 0%
 
-**2c. Broadcast**
+**2c. Broadcast ← I am here**
 - [ ] Send each message to every client except the sender
 - [ ] Test: type in one `nc`, and it appears in the other two
 
@@ -168,6 +159,7 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 - **Check flags with `&`, not `==`**, because `revents` can hold several flags at once.
 - **`<poll.h>` already defines `struct pollfd`**, so I don't define it myself.
 - **Unread data makes `poll()` return immediately every time.** That caused the 100% CPU.
+- **Pass `fds[i].fd` to `recv`, not `i`.** Using the slot number read from fd 1 (stdout), which failed silently. An `n < 0` check with `perror` would have shown it straight away.
 - **`getaddrinfo()`** is a more general way to fill in the address (DNS and IPv6). This server doesn't need it, but a C client that connects by hostname would.
 
 ---

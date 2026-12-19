@@ -71,6 +71,24 @@ int main()
       count++;
     }
 
+    for (int i = 1; i < count; i++)
+    {
+      if (fds[i].revents & POLLIN)
+      {
+        char buf[1024];
+        ssize_t n = recv(fds[i].fd, buf, sizeof(buf), 0); // the fd in slot i
+
+        if (n > 0)
+        {
+          printf("%.*s\n", (int)n, buf);
+        }
+        else if (n == 0)
+        {
+          printf("Client disconnected\n");
+        }
+      }
+    }
+
     // int client_fd = accept(fd, NULL, NULL);
     // if (client_fd < 0)
     // {
