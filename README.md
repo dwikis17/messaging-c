@@ -4,10 +4,10 @@ A real-time chat server written in C, with a SwiftUI iPhone client planned. I'm 
 
 ## Status
 
-Work in progress. The server accepts multiple clients at once using `poll()`. Reading and broadcasting their messages comes next.
+Work in progress. Several people can connect with `nc` and chat in real time: each message goes to everyone else, and people can leave without breaking anything.
 
 - [x] Echo server for one client
-- [ ] Many clients with `poll()` (accepting works, messaging is next)
+- [x] Many clients with `poll()`: join, chat, leave
 - [ ] Message protocol: newline framing, `/nick`, `/quit`
 - [ ] Robustness: partial sends, `SIGPIPE`, client limits
 - [ ] SwiftUI iPhone client using Network.framework

@@ -10,22 +10,21 @@ Several people chat in real time through a C server. They connect from a termina
 
 **Last session:** 19 December 2026
 
-**Next up:** **Part 2d: handle disconnects** (close the fd and remove the client from the array)
+**Next up:** **Part 3: message protocol** (per-client buffers, `/nick`, `/quit`). Start by getting "TCP is a stream" explained.
 
 ### Where I left off
-- 2c works: it's a real chat room. With 3 `nc` terminals, each message reaches everyone except the sender, and CPU stays at 0%.
-- The bug I hit: I pasted a whole example loop inside my `if (n > 0)`, so the code ran a **second `recv`** on the same client. Nothing was left to read, so that `recv` blocked and froze the server after the first message. Rule: **one `recv` per ready client per round.**
+- **Part 2 is done.** Clients can join, chat and leave. Tested: when one client leaves, the others keep chatting, a new client can join, CPU stays at 0% and the server stays up.
+- Claude wrote 2d and tidied the code into small functions. **Read through `server/main.c` once** so I know what each function does:
+  - `create_listener()`: socket → setsockopt → bind → listen (Part 1)
+  - `add_client()`: accept and add to the end of `fds`. Refuses when full.
+  - `remove_client()`: close the fd, move the last slot into the gap, `count--`
+  - `broadcast()`: send to everyone except the sender
+  - `main()`: the `poll` event loop
 
 ### Pick up here
-1. **2d:** when `recv` returns `0` (or `< 0`):
-   - `close` that client's fd
-   - remove it from `fds`: copy the **last** slot into slot `i`, then `count--`
-   - re-check slot `i`, because it now holds a different client (`i--`, or loop backwards)
-2. Refuse new clients when `count` is already 100 (`close` the new fd instead of adding it).
-3. Still-open small fixes: `else { perror("recv"); }` and `fds[count].revents = 0;`.
-4. Test: 3 `nc`s, close one, and the other two can still chat with no endless "Client disconnected".
-
-**Watch out:** until 2d is done, closing `nc` before the server makes "Client disconnected" print forever. Stop the server with Ctrl+C first.
+1. Read `server/main.c` top to bottom and check that every line makes sense. Ask about anything that doesn't.
+2. Record the demo: 3 `nc` terminals chatting, one leaving, the others carrying on.
+3. Start Part 3 with the explanation, before writing any code.
 
 ---
 
@@ -33,7 +32,7 @@ Several people chat in real time through a C server. They connect from a termina
 
 - [x] **Part 0: Setup**
 - [x] **Part 1: Echo server, one client**
-- [ ] **Part 2: Many clients with `poll()`**
+- [x] **Part 2: Many clients with `poll()`**
 - [ ] **Part 3: Message protocol (newline framing, /nick, /quit)**
 - [ ] **Part 4: Robustness (partial sends, SIGPIPE, limits)**
 - [ ] **Part 5: SwiftUI iPhone client**
@@ -126,7 +125,7 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 
 ---
 
-## Part 2: Many clients with `poll()`
+## Part 2: Many clients with `poll()` ✅
 
 **Goal:** 3 `nc` terminals, and each one sees what the others type.
 
@@ -146,10 +145,10 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 - [x] Send each message to every client except the sender
 - [x] Test: type in one `nc`, and it appears in the other two
 
-**2d. Disconnects and limits ← I am here**
-- [ ] `close` the fd and remove that client from the array
-- [ ] Refuse new clients when all 100 slots are full
-- [ ] Test: close one `nc`, and the others keep working
+**2d. Disconnects and limits ✅** (Claude wrote this step)
+- [x] `close` the fd and remove that client from the array
+- [x] Refuse new clients when all 100 slots are full
+- [x] Test: close one `nc`, and the others keep working
 
 ### What I learnt
 - **Blocking is the problem.** `recv()` on Alice freezes the whole program, so Bob is ignored.
@@ -164,6 +163,10 @@ cd server && clang -Wall -Wextra -g -fsanitize=address main.c -o server && ./ser
 - **Broadcast = a second loop with its own counter.** `i` is the sender and `j` is each receiver. `continue` skips the sender.
 - **Only one `recv` per ready client per round.** A second `recv` finds nothing and blocks, which freezes everyone.
 - **Inner variables with the same name hide outer ones** (`i`, `buf`, `n`). It compiles, but it's very confusing.
+- **A closed connection always counts as "ready".** If it isn't removed, `poll` reports it forever.
+- **Removing from the array: swap with the last slot, then `count--`.** No gap, and no shifting everyone down. Then `i--`, because slot `i` now holds a client the loop hasn't checked yet.
+- **Close the fd before overwriting its slot**, or the fd number is lost and can never be closed.
+- **fd numbers get reused.** After fd 5 left, the next client also got fd 5.
 - **`getaddrinfo()`** is a more general way to fill in the address (DNS and IPv6). This server doesn't need it, but a C client that connects by hostname would.
 
 ---

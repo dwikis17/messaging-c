@@ -5,128 +5,134 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-int main()
+#define PORT 9000
+#define MAX_FDS 100 // slot 0 is the listener, so up to 99 clients
+#define BUF_SIZE 1024
+
+// Print what went wrong and stop the program.
+static void die(const char *what)
 {
-  int fd = socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0)
-  {
-    perror("socket");
-    exit(1);
-  }
+  perror(what);
+  exit(1);
+}
+
+// socket → setsockopt → bind → listen. Returns the listening fd.
+static int create_listener(int port)
+{
+  int listener = socket(AF_INET, SOCK_STREAM, 0);
+  if (listener < 0)
+    die("socket");
 
   int opt = 1;
+  if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
+    die("setsockopt");
 
   struct sockaddr_in addr = {0};
   addr.sin_family = AF_INET;
-  addr.sin_port = htons(9000);       // htons = host-to-network byte order
+  addr.sin_port = htons(port);       // htons = host-to-network byte order
   addr.sin_addr.s_addr = INADDR_ANY; // accept connections on any interface
 
-  if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
+  if (bind(listener, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+    die("bind");
+
+  if (listen(listener, 10) < 0)
+    die("listen");
+
+  return listener;
+}
+
+// Accept a new client and add it to the end of fds.
+static void add_client(int listener, struct pollfd fds[], int *count)
+{
+  int client_fd = accept(listener, NULL, NULL);
+  if (client_fd < 0)
   {
-    perror("setsocketopt");
-    exit(1);
+    perror("accept"); // one failed accept shouldn't kill the whole server
+    return;
   }
 
-  if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+  if (*count == MAX_FDS)
   {
-    perror("bind");
-    exit(1);
+    printf("server full, refusing fd = %d\n", client_fd);
+    close(client_fd);
+    return;
   }
 
-  if (listen(fd, 10) < 0)
+  fds[*count].fd = client_fd;
+  fds[*count].events = POLLIN;
+  fds[*count].revents = 0; // poll hasn't looked at this slot yet
+  (*count)++;
+
+  printf("client connected! fd = %d\n", client_fd);
+}
+
+// Close the client in slot i and fill the gap with the last slot.
+static void remove_client(struct pollfd fds[], int *count, int i)
+{
+  printf("client disconnected, fd = %d\n", fds[i].fd);
+
+  close(fds[i].fd);           // close first, before slot i is overwritten
+  fds[i] = fds[*count - 1];   // move the last client into the empty slot
+  (*count)--;
+}
+
+// Send a message to every client except the sender.
+static void broadcast(struct pollfd fds[], int count, int sender, const char *msg, ssize_t len)
+{
+  for (int j = 1; j < count; j++) // j = who RECEIVES it
   {
-    perror("listen");
-    exit(1);
+    if (j == sender)
+      continue; // don't echo it back to the sender
+    send(fds[j].fd, msg, len, 0);
   }
+}
 
-  struct pollfd fds[100];
+int main(void)
+{
+  int listener = create_listener(PORT);
+  printf("listening on port %d\n", PORT);
 
-  fds[0].fd = fd;
+  struct pollfd fds[MAX_FDS];
+  int count = 1; // how many slots are in use
+
+  fds[0].fd = listener;
   fds[0].events = POLLIN;
-
-  // make a counter how many slots  r used
-  int count = 1;
 
   while (1)
   {
-    int poll_fd = poll(fds, count, -1);
-    if (poll_fd < 0)
-    {
-      perror("poll");
-      exit(1);
-    }
+    // The only place the server waits: until someone needs attention.
+    if (poll(fds, count, -1) < 0)
+      die("poll");
+
+    // Slot 0 ready = someone new is waiting to connect.
     if (fds[0].revents & POLLIN)
-    {
-      int client_fd = accept(fd, NULL, NULL);
-      if (client_fd < 0)
-      {
-        perror("accept");
-        exit(1);
-      }
+      add_client(listener, fds, &count);
 
-      printf("client connected! fd = %d\n", client_fd);
-
-      fds[count].fd = client_fd;
-      fds[count].events = POLLIN;
-      count++;
-    }
-
+    // Slots 1+ ready = a client sent a message or hung up.
     for (int i = 1; i < count; i++)
     {
-      if (fds[i].revents & POLLIN)
+      if (!(fds[i].revents & (POLLIN | POLLHUP | POLLERR)))
+        continue; // this client has nothing for us
+
+      char buf[BUF_SIZE];
+      ssize_t n = recv(fds[i].fd, buf, sizeof(buf), 0);
+
+      if (n > 0)
       {
-        char buf[1024];
-        ssize_t n = recv(fds[i].fd, buf, sizeof(buf), 0); // the fd in slot i
+        printf("%.*s", (int)n, buf);
+        broadcast(fds, count, i, buf, n);
+      }
+      else
+      {
+        if (n < 0)
+          perror("recv");
 
-        if (n > 0)
-        {
-          printf("%.*s", (int)n, buf);
-
-          for (int j = 1; j < count; j++) // j = who RECEIVES it
-          {
-            if (j == i)
-              continue;                 // skip the sender
-            send(fds[j].fd, buf, n, 0); // the fd in slot j
-          }
-        }
-        else if (n == 0)
-        {
-          printf("Client disconnected\n");
-        }
+        // n == 0 means they hung up. Either way, they're gone.
+        remove_client(fds, &count, i);
+        i--; // slot i now holds a different client, so check it too
       }
     }
-
-    // int client_fd = accept(fd, NULL, NULL);
-    // if (client_fd < 0)
-    // {
-    //   perror("accept");
-    //   exit(1);
-    // }
-
-    // printf("client connected! fd = %d\n", client_fd);
-
-    // char buf[1024];
-
-    // while (1)
-    // {
-    //   ssize_t n = recv(client_fd, buf, sizeof(buf), 0);
-
-    //   if (n > 0)
-    //   {
-    //     printf("%.*s", (int)n, buf);
-    //     send(client_fd, buf, n, 0);
-    //   }
-    //   else if (n == 0)
-    //   {
-    //     printf("Client disconnected\n");
-    //     break;
-    //   }
-    //   else
-    //   {
-    //     perror("recv");
-    //     break;
-    //   }
-    // }
   }
-  close(fd);
+
+  close(listener);
 }
